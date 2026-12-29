@@ -1,5 +1,12 @@
+import uuid
+
 import pytest
 from selenium import webdriver
+
+from pages.admin import AdminLoginPage
+
+ADMIN_EMAIL = 'admin@example.com'
+ADMIN_PASSWORD = 'Admin123!'
 
 
 def pytest_addoption(parser):
@@ -14,16 +21,37 @@ def base_url(request):
 
 @pytest.fixture
 def driver(request):
+    browsers = {'chrome': webdriver.Chrome, 'firefox': webdriver.Firefox, 'edge': webdriver.Edge}
     browser = request.config.getoption('--browser')
-    if browser == 'chrome':
-        driver = webdriver.Chrome()
-    elif browser == 'firefox':
-        driver = webdriver.Firefox()
-    elif browser == 'edge':
-        driver = webdriver.Edge()
-    else:
+    if browser not in browsers:
         raise ValueError(f'Неизвестный браузер: {browser}')
-
+    driver = browsers[browser]()
     driver.maximize_window()
     yield driver
     driver.quit()
+
+
+@pytest.fixture
+def unique():
+    return uuid.uuid4().hex[:8]
+
+
+@pytest.fixture
+def admin_dashboard(driver, base_url):
+    return AdminLoginPage(driver, base_url).open().login(ADMIN_EMAIL, ADMIN_PASSWORD)
+
+
+@pytest.fixture
+def admin_products(admin_dashboard):
+    return admin_dashboard.open_products()
+
+
+@pytest.fixture
+def product_name(admin_products, unique):
+    """Создаёт товар через админку и удаляет его после теста, если он остался."""
+    name = f'QA Product {unique}'
+    admin_products.create_product(name)
+    yield name
+    admin_products.open().search(name)
+    if admin_products.has_product(name):
+        admin_products.delete_product(name)
