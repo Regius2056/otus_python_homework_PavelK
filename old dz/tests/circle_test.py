@@ -1,4 +1,3 @@
-import math
 import pytest
 from src.circle import Circle
 @pytest.mark.parametrize(

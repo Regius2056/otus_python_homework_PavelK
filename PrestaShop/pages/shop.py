@@ -1,5 +1,6 @@
 import random
 
+import allure
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 
@@ -14,25 +15,39 @@ class ShopPage(BasePage):
     ACCOUNT_NAME = (By.CSS_SELECTOR, '#_desktop_user_info a.account span')
     PRICES = (By.CSS_SELECTOR, '.product-miniature .product-price-and-shipping .price')
 
+    @allure.step('Получить текущую валюту')
     def currency(self):
-        return self.find(self.CURRENCY).text
+        currency = self.find(self.CURRENCY).text
+        self.logger.info('Текущая валюта: %s', currency)
+        return currency
 
+    @allure.step('Переключить валюту')
     def switch_currency(self):
+        self.logger.info('Переключаю валюту')
         self.click(self.CURRENCY)
         self.click(self.OTHER_CURRENCY)
 
+    @allure.step('Получить цены товаров')
     def prices(self):
-        return [el.text for el in self.find_all(self.PRICES)]
+        prices = [el.text for el in self.find_all(self.PRICES)]
+        self.logger.info('Цены товаров: %s', prices)
+        return prices
 
+    @allure.step('Дождаться изменения цен')
     def wait_prices_changed(self, old_prices):
         def changed(driver):
             prices = [el.text for el in driver.find_elements(*self.PRICES)]
             return prices if len(prices) == len(old_prices) and prices != old_prices else False
 
-        return self.wait.until(changed)
+        new_prices = self._wait(changed, 'изменение цен после смены валюты')
+        self.logger.info('Цены изменились: %s', new_prices)
+        return new_prices
 
+    @allure.step('Получить имя пользователя в шапке')
     def account_name(self):
-        return self.find(self.ACCOUNT_NAME).text
+        name = self.find(self.ACCOUNT_NAME).text
+        self.logger.info('Имя пользователя в шапке: %s', name)
+        return name
 
 
 class HomePage(ShopPage):
@@ -46,8 +61,11 @@ class HomePage(ShopPage):
         (By.CSS_SELECTOR, '#footer'),
     )
 
+    @allure.step('Открыть случайный товар с главной')
     def open_random_product(self):
-        random.choice(self.find_all(self.PRODUCT_TITLES)).click()
+        product = random.choice(self.find_all(self.PRODUCT_TITLES))
+        self.logger.info('Открываю случайный товар "%s"', product.text)
+        product.click()
         return ProductPage(self.driver, self.base_url)
 
 
@@ -75,11 +93,16 @@ class ProductPage(ShopPage):
         ADD_TO_CART,
     )
 
+    @allure.step('Получить название товара')
     def name(self):
         # берём из карточки: в плитках длинные названия обрезаются
-        return self.find(self.TITLE).text
+        name = self.find(self.TITLE).text
+        self.logger.info('Название товара: %s', name)
+        return name
 
+    @allure.step('Добавить товар в корзину')
     def add_to_cart(self):
+        self.logger.info('Добавляю товар в корзину')
         self.click(self.ADD_TO_CART)
         self.find(self.CART_MODAL)
 
@@ -88,8 +111,11 @@ class CartPage(ShopPage):
     path = '/cart?action=show'
     ITEM = (By.CSS_SELECTOR, '.cart-item')
 
+    @allure.step('Получить текст позиции в корзине')
     def text(self):
-        return self.find(self.ITEM).text
+        text = self.find(self.ITEM).text
+        self.logger.info('Позиция в корзине: %s', text.replace('\n', ' | '))
+        return text
 
 
 class RegistrationPage(ShopPage):
@@ -108,12 +134,15 @@ class RegistrationPage(ShopPage):
     elements = ((By.ID, 'customer-form'), FIRST_NAME, LAST_NAME, EMAIL, PASSWORD, SUBMIT)
 
     def register(self, first_name, last_name, email, password):
-        self.type(self.FIRST_NAME, first_name)
-        self.type(self.LAST_NAME, last_name)
-        self.type(self.EMAIL, email)
-        self.type(self.PASSWORD, password)
-        for locator in self.CHECKBOXES:
-            checkbox = self.wait.until(EC.presence_of_element_located(locator))
-            self.driver.execute_script('arguments[0].checked = true;', checkbox)
-        self.click(self.SUBMIT)
-        self.wait.until(lambda driver: '/registration' not in driver.current_url)
+        # шаг через with, а не декоратор: иначе пароль попадёт в параметры шага отчёта
+        with allure.step(f'Зарегистрировать пользователя {email}'):
+            self.logger.info('Регистрирую пользователя %s %s <%s>', first_name, last_name, email)
+            self.type(self.FIRST_NAME, first_name)
+            self.type(self.LAST_NAME, last_name)
+            self.type(self.EMAIL, email)
+            self.type(self.PASSWORD, password, secret=True)
+            for locator in self.CHECKBOXES:
+                checkbox = self._wait(EC.presence_of_element_located(locator), f'наличие чекбокса {locator}')
+                self.driver.execute_script('arguments[0].checked = true;', checkbox)
+            self.click(self.SUBMIT)
+            self._wait(lambda driver: '/registration' not in driver.current_url, 'уход со страницы регистрации')
